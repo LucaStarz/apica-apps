@@ -1,0 +1,73 @@
+name: Package apps
+
+# Zips every application (`NAME/NAME.apb` and `NAME/assets/`). The zip of the default
+# branch is published as `apica-apps.zip` in the release `latest`, where the release
+# workflow of apica-system takes it.
+on:
+  push:
+    branches: ["**"]
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the zip
+        shell: bash
+        run: |
+          shopt -s nullglob
+          mkdir -p dist/apps
+          count=0
+          for dir in */; do
+            name="${dir%/}"
+            [ "$name" = dist ] && continue
+            if [ ! -f "$name/$name.apb" ]; then
+              # A directory with sources is an application: its bytecode was forgotten.
+              if [ -d "$name/src" ]; then
+                echo "::error::$name/$name.apb is missing: compile $name and commit its bytecode"
+                exit 1
+              fi
+              continue
+            fi
+            mkdir "dist/apps/$name"
+            cp "$name/$name.apb" "dist/apps/$name/"
+            if [ -d "$name/assets" ]; then
+              cp -r "$name/assets" "dist/apps/$name/"
+            fi
+            count=$((count + 1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No application found"
+            exit 1
+          fi
+          (cd dist/apps && zip -r ../apica-apps.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apica-apps
+          path: dist/apps
+          if-no-files-found: error
+
+      - name: Publish the zip
+        if: github.ref_name == github.event.repository.default_branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/apica-apps.zip --clobber
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create latest dist/apica-apps.zip \
+              --target "$GITHUB_SHA" \
+              --title "Apica apps" \
+              --notes "The applications of the last push, ready for the \`apps/\` directory of Apica."
+          fi

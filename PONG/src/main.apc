@@ -1,0 +1,282 @@
+// PONG: a small Apica game to try the system.
+// One player against the computer, or two players on the same keyboard.
+// Left paddle: W / S. Right paddle (two players): Up / Down.
+// Space serves, P pauses, Escape goes back to the menu.
+
+specs {
+    id: "apica.pong",
+    title: "Pong",
+    version: "1.0.0",
+    width: 960,
+    height: 540,
+    renderer_width: 320,
+    renderer_height: 180,
+    icon: "assets/icon.png",
+}
+
+global const FONT: builtin<font>! = APICA::DEFAULT_FONT
+global const WIDTH: float! = 320.0
+global const HEIGHT: float! = 180.0
+
+global const PADDLE_WIDTH: float! = 4.0
+global const PADDLE_HEIGHT: float! = 28.0
+global const PADDLE_MARGIN: float! = 12.0
+global const PADDLE_SPEED: float! = 160.0
+global const COMPUTER_SPEED: float! = 110.0
+
+global const BALL_RADIUS: float! = 3.0
+global const SERVE_SPEED: float! = 130.0
+global const MAX_SPEED: float! = 330.0
+global const ACCELERATION: float! = 1.07
+global const WINNING_SCORE: uint! = 7
+
+global const WHITE: builtin<color>! = APICA::HexColor(0xFFF0F0F5)
+global const GREY: builtin<color>! = APICA::HexColor(0xFF464C64)
+global const BACKGROUND: builtin<color>! = APICA::HexColor(0xFF10121C)
+
+enum GameState {
+    TITLE,
+    SERVE,
+    PLAYING,
+    PAUSED,
+    GAME_OVER
+}
+
+func clamp(value: float!, low: float!, high: float!): float! {
+    if (value < low) return low
+    if (value > high) return high
+    return value
+}
+
+func absolute(value: float!): float! {
+    return ?(value < 0.0) : -value : value
+}
+
+// Draws `text` centred horizontally on `y`, with glyphs `size` pixels wide.
+func centered_text(text: string!, y: float!, size: float!) {
+    const width = (text.length() as float!) * size
+    APICA::DisplayTextAt(FONT, text, (WIDTH - width) / 2.0, y, size)
+}
+
+struct Paddle {
+    public var x: float!
+    public var y: float!
+    public var score: uint! = 0
+
+    constructor(x: float!) {
+        this.x = x
+        this.y = (HEIGHT - PADDLE_HEIGHT) / 2.0
+    }
+
+    public func center(): float! { return this.y + PADDLE_HEIGHT / 2.0 }
+
+    public func move(distance: float!) {
+        this.y = clamp(this.y + distance, 0.0, HEIGHT - PADDLE_HEIGHT)
+    }
+
+    // Moves towards `target` (a height on screen), at most `speed` pixels a second.
+    public func follow(target: float!, speed: float!, dt: float!) {
+        const gap = target - this.center()
+        const step = speed * dt
+        if (absolute(gap) < 2.0) return
+        this.move(clamp(gap, -step, step))
+    }
+
+    public func touches(ball_x: float!, ball_y: float!): bool! {
+        return ball_x + BALL_RADIUS >= this.x &&
+            ball_x - BALL_RADIUS <= this.x + PADDLE_WIDTH &&
+            ball_y + BALL_RADIUS >= this.y &&
+            ball_y - BALL_RADIUS <= this.y + PADDLE_HEIGHT
+    }
+
+    public func draw(color: builtin<color>!) {
+        APICA::DrawRectangleAt(this.x, this.y, PADDLE_WIDTH, PADDLE_HEIGHT, color)
+    }
+}
+
+struct Ball {
+    public var x: float! = 0.0
+    public var y: float! = 0.0
+    public var vx: float! = 0.0
+    public var vy: float! = 0.0
+
+    constructor() { this.center() }
+
+    public func center() {
+        this.x = WIDTH / 2.0
+        this.y = HEIGHT / 2.0
+        this.vx = 0.0
+        this.vy = 0.0
+    }
+
+    // Launches the ball towards the right (`to_right`) or the left, with a vertical
+    // speed taken from the clock.
+    public func serve(to_right: bool!) {
+        this.center()
+        this.vx = ?(to_right) : SERVE_SPEED : -SERVE_SPEED
+        const spread = (APICA::GetActualMilliTimestamp() % 100) as float
+        this.vy = (spread / 100.0 - 0.5) * SERVE_SPEED
+    }
+
+    public func step(dt: float!) {
+        this.x += this.vx * dt
+        this.y += this.vy * dt
+        if (this.y < BALL_RADIUS) {
+            this.y = BALL_RADIUS
+            this.vy = absolute(this.vy)
+        } else if (this.y > HEIGHT - BALL_RADIUS) {
+            this.y = HEIGHT - BALL_RADIUS
+            this.vy = -absolute(this.vy)
+        }
+    }
+
+    // Sends the ball back from `paddle`, faster, steeper the farther from its centre.
+    public func bounce(paddle: reference<struct<Paddle>!>!, to_right: bool!) {
+        const speed = clamp(absolute(this.vx) * ACCELERATION, SERVE_SPEED, MAX_SPEED)
+        this.vx = ?(to_right) : speed : -speed
+        const offset = (this.y - paddle.center()) / (PADDLE_HEIGHT / 2.0)
+        this.vy = clamp(offset, -1.0, 1.0) * speed * 0.8
+        this.x = ?(to_right) : paddle.x + PADDLE_WIDTH + BALL_RADIUS : paddle.x - BALL_RADIUS
+    }
+
+    public func draw(color: builtin<color>!) {
+        APICA::DrawCircleAt(this.x, this.y, BALL_RADIUS, color)
+    }
+}
+
+global var left = Paddle(PADDLE_MARGIN)
+global var right = Paddle(WIDTH - PADDLE_MARGIN - PADDLE_WIDTH)
+global var ball = Ball()
+global var state = GameState.TITLE
+global var two_players: bool! = false
+// Who serves next: the player who lost the last point.
+global var serve_to_right: bool! = true
+global var winner: string! = ""
+
+func new_game() {
+    left = Paddle(PADDLE_MARGIN)
+    right = Paddle(WIDTH - PADDLE_MARGIN - PADDLE_WIDTH)
+    ball = Ball()
+    serve_to_right = APICA::GetActualMilliTimestamp() % 2 == 0
+    state = GameState.SERVE
+}
+
+func point_for(left_scores: bool!) {
+    if (left_scores) {
+        left.score++
+    } else {
+        right.score++
+    }
+    serve_to_right = !left_scores
+    ball.center()
+    if (left.score >= WINNING_SCORE || right.score >= WINNING_SCORE) {
+        if (two_players) {
+            winner = ?(left_scores) : "Joueur 1 gagne !" : "Joueur 2 gagne !"
+        } else {
+            winner = ?(left_scores) : "Victoire !" : "Defaite..."
+        }
+        APICA::LognInfo("Partie terminee : ", left.score, " - ", right.score)
+        state = GameState.GAME_OVER
+    } else {
+        state = GameState.SERVE
+    }
+}
+
+func move_paddles(dt: float!) {
+    if (APICA::IsKeyPressed(APICA::Key.W)) left.move(-PADDLE_SPEED * dt)
+    if (APICA::IsKeyPressed(APICA::Key.S)) left.move(PADDLE_SPEED * dt)
+    if (two_players) {
+        if (APICA::IsKeyPressed(APICA::Key.Up)) right.move(-PADDLE_SPEED * dt)
+        if (APICA::IsKeyPressed(APICA::Key.Down)) right.move(PADDLE_SPEED * dt)
+    } else {
+        // The computer follows the ball when it comes, and goes back to the middle.
+        const target = ?(ball.vx > 0.0) : ball.y : HEIGHT / 2.0
+        right.follow(target, COMPUTER_SPEED, dt)
+    }
+}
+
+func play(dt: float!) {
+    move_paddles(dt)
+    ball.step(dt)
+    if (ball.vx < 0.0 && left.touches(ball.x, ball.y)) ball.bounce(&left, true)
+    if (ball.vx > 0.0 && right.touches(ball.x, ball.y)) ball.bounce(&right, false)
+    if (ball.x < -BALL_RADIUS) point_for(false)
+    if (ball.x > WIDTH + BALL_RADIUS) point_for(true)
+}
+
+func draw_field() {
+    for (var y: float! = 4.0; y < HEIGHT; y += 12.0) {
+        APICA::DrawRectangleAt(WIDTH / 2.0 - 1.0, y, 2.0, 6.0, GREY)
+    }
+    APICA::DisplayTextAt(FONT, $"{left.score}", WIDTH / 2.0 - 40.0, 10.0, 16.0)
+    APICA::DisplayTextAt(FONT, $"{right.score}", WIDTH / 2.0 + 24.0, 10.0, 16.0)
+    left.draw(WHITE)
+    right.draw(WHITE)
+    ball.draw(APICA::GetSystemFavoriteColor())
+}
+
+entry init {
+    APICA::SetWindowClearColor(BACKGROUND)
+    APICA::LognInfo("Pong demarre")
+}
+
+entry update {
+    const dt = clamp(APICA::GetDeltaTime(), 0.0, 0.05)
+    if (APICA::IsKeyJustPressed(APICA::Key.Escape)) {
+        APICA::QuitApp()
+        return
+    }
+
+    if (state == GameState.TITLE) {
+        if (APICA::IsKeyJustPressed(APICA::Key.Digit1)) {
+            two_players = false
+            new_game()
+        } else if (APICA::IsKeyJustPressed(APICA::Key.Digit2)) {
+            two_players = true
+            new_game()
+        }
+        centered_text("PONG", 40.0, 24.0)
+        centered_text("1 : un joueur", 92.0, 8.0)
+        centered_text("2 : deux joueurs", 106.0, 8.0)
+        centered_text("Joueur 1 : W/S   Joueur 2 : Haut/Bas", 140.0, 6.0)
+        centered_text("Espace : servir   P : pause   Echap : menu", 152.0, 6.0)
+        APICA::DrawCircleAt(WIDTH / 2.0, 76.0, 4.0, APICA::GetSystemFavoriteColor())
+        return
+    }
+
+    if (state == GameState.SERVE) {
+        move_paddles(dt)
+        if (APICA::IsKeyJustPressed(APICA::Key.Space)) {
+            ball.serve(serve_to_right)
+            state = GameState.PLAYING
+        }
+    } else if (state == GameState.PLAYING) {
+        if (APICA::IsKeyJustPressed(APICA::Key.P)) {
+            state = GameState.PAUSED
+        } else {
+            play(dt)
+        }
+    } else if (state == GameState.PAUSED) {
+        if (APICA::IsKeyJustPressed(APICA::Key.P) || APICA::IsKeyJustPressed(APICA::Key.Space)) state = GameState.PLAYING
+    } else if (state == GameState.GAME_OVER) {
+        if (APICA::IsKeyJustPressed(APICA::Key.Space)) state = GameState.TITLE
+    }
+
+    draw_field()
+    if (state == GameState.SERVE) centered_text("Espace pour servir", 150.0, 8.0)
+    if (state == GameState.PAUSED) {
+        APICA::DrawRectangleAt(WIDTH / 2.0 - 50.0, 76.0, 100.0, 28.0, BACKGROUND)
+        APICA::DrawRectangleOutlineAt(WIDTH / 2.0 - 50.0, 76.0, 100.0, 28.0, 1.0, WHITE)
+        centered_text("PAUSE", 86.0, 8.0)
+    }
+    if (state == GameState.GAME_OVER) {
+        APICA::DrawRectangleAt(40.0, 60.0, WIDTH - 80.0, 60.0, BACKGROUND)
+        APICA::DrawRectangleOutlineAt(40.0, 60.0, WIDTH - 80.0, 60.0, 1.0, WHITE)
+        centered_text(winner, 74.0, 12.0)
+        centered_text("Espace pour rejouer", 100.0, 8.0)
+    }
+}
+
+entry quit {
+    APICA::LognInfo("Pong ferme")
+}

@@ -1,0 +1,393 @@
+// APICA_MENU: the menu started at boot by the Apica runtime.
+// "Applications" shows the installed applications as a grid of cards (icon, title,
+// version) and launches them; its last card installs a new one (.apd). "Parametres"
+// edits the system settings. Tab switches pages, the arrows move, Enter selects,
+// F5 reloads the applications, Escape quits.
+
+specs {
+    id: "apica.menu",
+    title: "Apica",
+    version: "0.3.0",
+    width: 960,
+    height: 540,
+    renderer_width: 480,
+    renderer_height: 270,
+    logger: true,
+    icon: "assets/default_icon.png",
+}
+
+global const FONT: builtin<font>! = APICA::DEFAULT_FONT
+global const WIDTH: float! = 480.0
+global const UNKNOWN: string! = "???"
+
+// Grid of application cards.
+global const COLUMNS: uint! = 4
+global const VISIBLE_GRID_ROWS: uint! = 2
+global const CARD_WIDTH: float! = 104.0
+global const CARD_HEIGHT: float! = 88.0
+global const CARD_GAP: float! = 10.0
+global const GRID_TOP: float! = 52.0
+global const ICON_SIZE: float! = 48.0
+
+// Colours.
+global const CARD: builtin<color>! = APICA::HexColor(0xFF1C2030)
+global const CARD_SELECTED: builtin<color>! = APICA::HexColor(0xFF283050)
+global const LINE: builtin<color>! = APICA::HexColor(0xFF3A3F55)
+global const ACCENTS: list<builtin<color>!>! = [
+    APICA::HexColor(0xFF3A7BD5), APICA::HexColor(0xFFFF8800), APICA::HexColor(0xFF2EB872),
+    APICA::HexColor(0xFFD5475B), APICA::HexColor(0xFF9B59D0), APICA::HexColor(0xFFE5C02A),
+]
+global const DAYS_IN_MONTH: list<uint!>! = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+// Pages.
+global const PAGE_APPS: uint! = 0
+global const PAGE_SETTINGS: uint! = 1
+
+// Rows of the settings page.
+global const SETTING_LANGUAGE: uint! = 0
+global const SETTING_HOUR_FORMAT: uint! = 1
+global const SETTING_BIRTHDAY: uint! = 2
+global const SETTING_COLOR: uint! = 3
+global const SETTING_QUIT: uint! = 4
+global const SETTING_COUNT: uint! = 5
+
+global var page: uint! = PAGE_APPS
+global var apps: list<struct<APICA::AppInfo>!>! = []
+// Icon spritesheet of each application, `default_icon` when it has none.
+global var icons: list<builtin<spritesheet>!>! = []
+global var default_icon: builtin<spritesheet>! = 0 as builtin<spritesheet>
+global var selected_card: uint! = 0
+global var first_grid_row: uint! = 0
+global var selected_setting: uint! = 0
+global var status: string! = ""
+global var status_until: uint! = 0
+global var birthday_month: uint! = 1
+global var birthday_day: uint! = 1
+
+func smallest(a: float!, b: float!): float! {
+    return ?(a < b) : a : b
+}
+
+func two_digits(n: uint!): string! {
+    return $"{?(n < 10) : "0" : ""}{n}"
+}
+
+func birthday_text(month: uint!, day: uint!): string! {
+    return $"{two_digits(month)}-{two_digits(day)}"
+}
+
+func accent(): builtin<color>! {
+    return APICA::GetSystemFavoriteColor()
+}
+
+// Shows `message` at the bottom of the screen for three seconds.
+func show_status(message: string!) {
+    status = message
+    status_until = APICA::GetActualMilliTimestamp() + 3000
+}
+
+// Draws `text` centred in the `width` pixels from `x`, shrunk to fit them.
+func text_in(text: string!, x: float!, y: float!, width: float!, size: float!) {
+    if (text.length() == 0) return
+    const glyph = smallest(size, width / (text.length() as float))
+    const text_width = glyph * (text.length() as float)
+    APICA::DisplayTextAt(FONT, text, x + (width - text_width) / 2.0, y + (size - glyph) / 2.0, glyph)
+}
+
+// ---------------------------------------------------------------- Applications
+
+func app_title(index: uint!): string! {
+    const title = apps[index].title
+    return ?(title == null || title == "") : UNKNOWN : title
+}
+
+func app_version(index: uint!): string! {
+    const version = apps[index].version
+    return ?(version == null || version == "") : UNKNOWN : $"v{version}"
+}
+
+// Lists the installed applications and loads their icons.
+func refresh_apps() {
+    for (var i: uint! = 0; i < icons.length(); i++) {
+        if (icons[i] != default_icon) APICA::UnloadSpritesheet2D(icons[i])
+    }
+    icons.clear()
+    apps = APICA::GetInstalledApps()
+    for (var i: uint! = 0; i < apps.length(); i++) {
+        const icon = APICA::LoadAppIcon(apps[i].name)
+        icons.push(?(icon == null) : default_icon : icon)
+    }
+    // The last card installs an application.
+    if (selected_card > apps.length()) selected_card = apps.length()
+}
+
+func install_app() {
+    try {
+        const name = APICA::LoadNewApicaDistribuable()
+        if (name == null) {
+            show_status("Installation annulee")
+        } else {
+            APICA::LognSuccess("Application installee : ", name)
+            refresh_apps()
+            for (var i: uint! = 0; i < apps.length(); i++) {
+                if (apps[i].name == name) selected_card = i
+            }
+            show_status($"{name} installe")
+        }
+    } catch (e: DistribuableInstallError) {
+        show_status("Fichier refuse")
+        APICA::LognWarning("Installation refusee : ", e.details())
+    }
+}
+
+func launch(index: uint!) {
+    APICA::LognInfo("Lancement de ", apps[index].name)
+    APICA::LoadApp(apps[index].name)
+}
+
+func update_apps_page() {
+    const cards = apps.length() + 1
+    if (APICA::IsKeyJustPressed(APICA::Key.Right)) selected_card = (selected_card + 1) % cards
+    if (APICA::IsKeyJustPressed(APICA::Key.Left)) selected_card = (selected_card + cards - 1) % cards
+    if (APICA::IsKeyJustPressed(APICA::Key.Down) && selected_card + COLUMNS < cards) selected_card += COLUMNS
+    if (APICA::IsKeyJustPressed(APICA::Key.Up) && selected_card >= COLUMNS) selected_card -= COLUMNS
+    if (APICA::IsKeyJustPressed(APICA::Key.Enter) || APICA::IsKeyJustPressed(APICA::Key.Space)) {
+        if (selected_card < apps.length()) {
+            launch(selected_card)
+        } else {
+            install_app()
+        }
+    }
+
+    // The visible rows follow the selection.
+    const row = selected_card / COLUMNS
+    if (row < first_grid_row) first_grid_row = row
+    if (row >= first_grid_row + VISIBLE_GRID_ROWS) first_grid_row = row + 1 - VISIBLE_GRID_ROWS
+}
+
+func card_x(column: uint!): float! {
+    const grid_width = (COLUMNS as float) * CARD_WIDTH + ((COLUMNS - 1) as float) * CARD_GAP
+    return (WIDTH - grid_width) / 2.0 + (column as float) * (CARD_WIDTH + CARD_GAP)
+}
+
+func draw_card_frame(x: float!, y: float!, selected: bool!) {
+    APICA::DrawRectangleAt(x, y, CARD_WIDTH, CARD_HEIGHT, ?(selected) : CARD_SELECTED : CARD)
+    if (selected) {
+        APICA::DrawRectangleOutlineAt(x - 2.0, y - 2.0, CARD_WIDTH + 4.0, CARD_HEIGHT + 4.0, 2.0, accent())
+    } else {
+        APICA::DrawRectangleOutlineAt(x, y, CARD_WIDTH, CARD_HEIGHT, 1.0, LINE)
+    }
+}
+
+func draw_app_card(index: uint!, x: float!, y: float!) {
+    draw_card_frame(x, y, index == selected_card)
+    APICA::DrawSprite2DScaledAt(icons[index], 0, x + (CARD_WIDTH - ICON_SIZE) / 2.0, y + 8.0, ICON_SIZE, ICON_SIZE)
+    text_in(app_title(index), x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
+    text_in(app_version(index), x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
+}
+
+func draw_install_card(x: float!, y: float!) {
+    draw_card_frame(x, y, selected_card == apps.length())
+    const cx = x + CARD_WIDTH / 2.0
+    const cy = y + 32.0
+    APICA::DrawCircleOutlineAt(cx, cy, 20.0, 2.0, LINE)
+    APICA::DrawRectangleAt(cx - 10.0, cy - 2.0, 20.0, 4.0, accent())
+    APICA::DrawRectangleAt(cx - 2.0, cy - 10.0, 4.0, 20.0, accent())
+    text_in("Ajouter", x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
+    text_in(".apd", x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
+}
+
+func draw_apps_page() {
+    const cards = apps.length() + 1
+    for (var row: uint! = 0; row < VISIBLE_GRID_ROWS; row++) {
+        for (var column: uint! = 0; column < COLUMNS; column++) {
+            const index = (first_grid_row + row) * COLUMNS + column
+            if (index >= cards) break
+            const x = card_x(column)
+            const y = GRID_TOP + (row as float) * (CARD_HEIGHT + CARD_GAP)
+            if (index < apps.length()) {
+                draw_app_card(index, x, y)
+            } else {
+                draw_install_card(x, y)
+            }
+        }
+    }
+
+    // Scroll marks when cards are hidden above or below.
+    const rows = (cards + COLUMNS - 1) / COLUMNS
+    if (first_grid_row > 0) text_in("^", 0.0, GRID_TOP - 10.0, WIDTH, 8.0)
+    if (first_grid_row + VISIBLE_GRID_ROWS < rows) text_in("v", 0.0, 238.0, WIDTH, 8.0)
+
+    // Details of the selected application.
+    if (selected_card < apps.length()) {
+        const app = apps[selected_card]
+        const id = ?(app.id == null) : UNKNOWN : app.id
+        APICA::DisplayTextAt(FONT, $"{app.name}  -  {id}", 16.0, 248.0, 6.0)
+    } else {
+        APICA::DisplayTextAt(FONT, "Installer une application depuis un fichier .apd", 16.0, 248.0, 6.0)
+    }
+}
+
+// ---------------------------------------------------------------- Settings
+
+// The saved birthday as month and day, found among every day of the year.
+func load_birthday() {
+    const saved = APICA::GetSystemBirthday()
+    if (saved == null) return
+    for (var m: uint! = 1; m <= 12; m++) {
+        for (var d: uint! = 1; d <= DAYS_IN_MONTH[m - 1]; d++) {
+            if (birthday_text(m, d) == saved) {
+                birthday_month = m
+                birthday_day = d
+                return
+            }
+        }
+    }
+}
+
+// Moves the birthday one day forward (`forward`) or backward, then saves it.
+func shift_birthday(forward: bool!) {
+    if (forward) {
+        if (birthday_day < DAYS_IN_MONTH[birthday_month - 1]) {
+            birthday_day++
+        } else {
+            birthday_day = 1
+            birthday_month = ?(birthday_month == 12) : 1 : birthday_month + 1
+        }
+    } else {
+        if (birthday_day > 1) {
+            birthday_day--
+        } else {
+            birthday_month = ?(birthday_month == 1) : 12 : birthday_month - 1
+            birthday_day = DAYS_IN_MONTH[birthday_month - 1]
+        }
+    }
+    APICA::SetSystemBirthday(birthday_text(birthday_month, birthday_day))
+}
+
+// Picks the next (`forward`) or previous accent colour.
+func shift_color(forward: bool!) {
+    const count = ACCENTS.length()
+    var index: uint! = 0
+    for (var i: uint! = 0; i < count; i++) {
+        if (ACCENTS[i] == accent()) index = i
+    }
+    index = ?(forward) : (index + 1) % count : (index + count - 1) % count
+    APICA::SetSystemFavoriteColor(ACCENTS[index])
+}
+
+func setting_label(index: uint!): string! {
+    if (index == SETTING_LANGUAGE) return $"Langue : {APICA::GetSystemLanguage()}"
+    if (index == SETTING_HOUR_FORMAT)
+        return $"Format horaire : {?(APICA::GetSystemHourFormat() == APICA::HourFormat.H12) : "12h" : "24h"}"
+    if (index == SETTING_BIRTHDAY) return $"Anniversaire : {birthday_text(birthday_month, birthday_day)}"
+    if (index == SETTING_COLOR) return "Couleur favorite"
+    return "Eteindre Apica"
+}
+
+// Changes the setting `index`: `forward` for Enter and Right, false for Left.
+func change_setting(index: uint!, forward: bool!) {
+    if (index == SETTING_LANGUAGE) {
+        APICA::SetSystemLanguage(?(APICA::GetSystemLanguage() == "fr") : "en" : "fr")
+    } else if (index == SETTING_HOUR_FORMAT) {
+        const h12 = APICA::GetSystemHourFormat() == APICA::HourFormat.H12
+        APICA::SetSystemHourFormat(?(h12) : APICA::HourFormat.H24 : APICA::HourFormat.H12)
+    } else if (index == SETTING_BIRTHDAY) {
+        shift_birthday(forward)
+    } else if (index == SETTING_COLOR) {
+        shift_color(forward)
+    }
+}
+
+func update_settings_page() {
+    if (APICA::IsKeyJustPressed(APICA::Key.Down)) selected_setting = (selected_setting + 1) % SETTING_COUNT
+    if (APICA::IsKeyJustPressed(APICA::Key.Up)) selected_setting = (selected_setting + SETTING_COUNT - 1) % SETTING_COUNT
+    if (APICA::IsKeyJustPressed(APICA::Key.Right)) change_setting(selected_setting, true)
+    if (APICA::IsKeyJustPressed(APICA::Key.Left)) change_setting(selected_setting, false)
+    if (APICA::IsKeyJustPressed(APICA::Key.Enter) || APICA::IsKeyJustPressed(APICA::Key.Space)) {
+        if (selected_setting == SETTING_QUIT) {
+            APICA::QuitApp()
+        } else {
+            change_setting(selected_setting, true)
+        }
+    }
+}
+
+func draw_settings_page() {
+    for (var i: uint! = 0; i < SETTING_COUNT; i++) {
+        const y = GRID_TOP + (i as float) * 30.0
+        const selected = i == selected_setting
+        APICA::DrawRectangleAt(64.0, y, WIDTH - 128.0, 24.0, ?(selected) : CARD_SELECTED : CARD)
+        if (selected) APICA::DrawRectangleAt(64.0, y, 3.0, 24.0, accent())
+        APICA::DisplayTextAt(FONT, setting_label(i), 78.0, y + 8.0, 8.0)
+        if (i == SETTING_COLOR) APICA::DrawCircleAt(WIDTH - 88.0, y + 12.0, 7.0, accent())
+        if (selected && i != SETTING_QUIT) APICA::DisplayTextAt(FONT, "<  >", WIDTH - 130.0, y + 8.0, 8.0)
+    }
+    APICA::DisplayTextAt(FONT, "Gauche / Droite ou Entree pour changer", 16.0, 248.0, 6.0)
+}
+
+// ---------------------------------------------------------------- Frame
+
+func draw_header() {
+    APICA::DisplayTextAt(FONT, "APICA", 16.0, 14.0, 16.0)
+    const tabs: list<string!>! = ["Applications", "Parametres"]
+    var x = 120.0
+    for (var i: uint! = 0; i < tabs.length(); i++) {
+        const width = (tabs[i].length() as float) * 8.0
+        APICA::DisplayTextAt(FONT, tabs[i], x, 18.0, 8.0)
+        if (i == page) APICA::DrawRectangleAt(x, 29.0, width, 2.0, accent())
+        x += width + 20.0
+    }
+    APICA::DisplayTextAt(FONT, APICA::GetActualFormattedDateTime("%L"), WIDTH - 70.0, 18.0, 8.0)
+    APICA::DrawLineAt(16.0, 40.5, WIDTH - 16.0, 40.5, 1.0, LINE)
+
+    const today = APICA::GetActualFormattedDateTime("%m-%d")
+    if (APICA::GetSystemBirthday() == today) text_in("Joyeux anniversaire !", 0.0, 43.0, WIDTH, 6.0)
+}
+
+func draw_footer() {
+    if (APICA::GetActualMilliTimestamp() < status_until) {
+        APICA::DisplayTextAt(FONT, status, 16.0, 258.0, 6.0)
+    } else {
+        APICA::DisplayTextAt(FONT, "Tab : page   Fleches : choisir   Entree : valider   F5 : actualiser   Echap : quitter", 16.0, 258.0, 5.0)
+    }
+}
+
+entry init {
+    APICA::SetWindowTitle("Apica")
+    APICA::SetWindowClearColor(APICA::RGBColor(0x14, 0x14, 0x1A))
+    default_icon = APICA::LoadSpritesheet2D("assets/default_icon.png", 1, 1)
+    load_birthday()
+    refresh_apps()
+    APICA::LognSuccess("Menu demarre le ", APICA::GetActualFormattedDateTime("%d/%m/%Y a %L UTC"))
+}
+
+entry update {
+    if (APICA::IsKeyJustPressed(APICA::Key.Escape)) {
+        APICA::QuitApp()
+        return
+    }
+    if (APICA::IsKeyJustPressed(APICA::Key.Tab)) page = ?(page == PAGE_APPS) : PAGE_SETTINGS : PAGE_APPS
+    if (APICA::IsKeyJustPressed(APICA::Key.F5)) {
+        refresh_apps()
+        show_status("Liste des applications mise a jour")
+    }
+
+    if (page == PAGE_APPS) {
+        update_apps_page()
+    } else {
+        update_settings_page()
+    }
+
+    draw_header()
+    if (page == PAGE_APPS) {
+        draw_apps_page()
+    } else {
+        draw_settings_page()
+    }
+    draw_footer()
+}
+
+entry quit {
+    APICA::LognInfo("Menu ferme")
+}
