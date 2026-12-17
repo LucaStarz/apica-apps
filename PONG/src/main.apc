@@ -53,7 +53,7 @@ func absolute(value: float!): float! {
 }
 
 // Draws `text` centred horizontally on `y`, with glyphs `size` pixels wide.
-func centered_text(text: string!, y: float!, size: float!) {
+func centeredText(text: string!, y: float!, size: float!) {
     const width = (text.length() as float!) * size
     APICA::DisplayTextAt(FONT, text, (WIDTH - width) / 2.0, y, size)
 }
@@ -153,7 +153,7 @@ global var two_players: bool! = false
 global var serve_to_right: bool! = true
 global var winner: string! = ""
 
-func new_game() {
+func newGame() {
     left = Paddle(PADDLE_MARGIN)
     right = Paddle(WIDTH - PADDLE_MARGIN - PADDLE_WIDTH)
     ball = Ball()
@@ -161,7 +161,7 @@ func new_game() {
     state = GameState.SERVE
 }
 
-func point_for(left_scores: bool!) {
+func pointFor(left_scores: bool!) {
     if (left_scores) {
         left.score++
     } else {
@@ -182,7 +182,7 @@ func point_for(left_scores: bool!) {
     }
 }
 
-func move_paddles(dt: float!) {
+func movePaddles(dt: float!) {
     if (APICA::IsKeyPressed(APICA::Key.W)) left.move(-PADDLE_SPEED * dt)
     if (APICA::IsKeyPressed(APICA::Key.S)) left.move(PADDLE_SPEED * dt)
     if (two_players) {
@@ -196,15 +196,15 @@ func move_paddles(dt: float!) {
 }
 
 func play(dt: float!) {
-    move_paddles(dt)
+    movePaddles(dt)
     ball.step(dt)
     if (ball.vx < 0.0 && left.touches(ball.x, ball.y)) ball.bounce(&left, true)
     if (ball.vx > 0.0 && right.touches(ball.x, ball.y)) ball.bounce(&right, false)
-    if (ball.x < -BALL_RADIUS) point_for(false)
-    if (ball.x > WIDTH + BALL_RADIUS) point_for(true)
+    if (ball.x < -BALL_RADIUS) pointFor(false)
+    if (ball.x > WIDTH + BALL_RADIUS) pointFor(true)
 }
 
-func draw_field() {
+func drawField() {
     for (var y: float! = 4.0; y < HEIGHT; y += 12.0) {
         APICA::DrawRectangleAt(WIDTH / 2.0 - 1.0, y, 2.0, 6.0, GREY)
     }
@@ -230,22 +230,22 @@ entry update {
     if (state == GameState.TITLE) {
         if (APICA::IsKeyJustPressed(APICA::Key.Digit1)) {
             two_players = false
-            new_game()
+            newGame()
         } else if (APICA::IsKeyJustPressed(APICA::Key.Digit2)) {
             two_players = true
-            new_game()
+            newGame()
         }
-        centered_text("PONG", 40.0, 24.0)
-        centered_text("1 : un joueur", 92.0, 8.0)
-        centered_text("2 : deux joueurs", 106.0, 8.0)
-        centered_text("Joueur 1 : W/S   Joueur 2 : Haut/Bas", 140.0, 6.0)
-        centered_text("Espace : servir   P : pause   Echap : menu", 152.0, 6.0)
+        centeredText("PONG", 40.0, 24.0)
+        centeredText("1 : un joueur", 92.0, 8.0)
+        centeredText("2 : deux joueurs", 106.0, 8.0)
+        centeredText("Joueur 1 : W/S   Joueur 2 : Haut/Bas", 140.0, 6.0)
+        centeredText("Espace : servir   P : pause   Echap : menu", 152.0, 6.0)
         APICA::DrawCircleAt(WIDTH / 2.0, 76.0, 4.0, APICA::GetSystemFavoriteColor())
         return
     }
 
     if (state == GameState.SERVE) {
-        move_paddles(dt)
+        movePaddles(dt)
         if (APICA::IsKeyJustPressed(APICA::Key.Space)) {
             ball.serve(serve_to_right)
             state = GameState.PLAYING
@@ -262,18 +262,18 @@ entry update {
         if (APICA::IsKeyJustPressed(APICA::Key.Space)) state = GameState.TITLE
     }
 
-    draw_field()
-    if (state == GameState.SERVE) centered_text("Espace pour servir", 150.0, 8.0)
+    drawField()
+    if (state == GameState.SERVE) centeredText("Espace pour servir", 150.0, 8.0)
     if (state == GameState.PAUSED) {
         APICA::DrawRectangleAt(WIDTH / 2.0 - 50.0, 76.0, 100.0, 28.0, BACKGROUND)
         APICA::DrawRectangleOutlineAt(WIDTH / 2.0 - 50.0, 76.0, 100.0, 28.0, 1.0, WHITE)
-        centered_text("PAUSE", 86.0, 8.0)
+        centeredText("PAUSE", 86.0, 8.0)
     }
     if (state == GameState.GAME_OVER) {
         APICA::DrawRectangleAt(40.0, 60.0, WIDTH - 80.0, 60.0, BACKGROUND)
         APICA::DrawRectangleOutlineAt(40.0, 60.0, WIDTH - 80.0, 60.0, 1.0, WHITE)
-        centered_text(winner, 74.0, 12.0)
-        centered_text("Espace pour rejouer", 100.0, 8.0)
+        centeredText(winner, 74.0, 12.0)
+        centeredText("Espace pour rejouer", 100.0, 8.0)
     }
 }
 

@@ -68,12 +68,12 @@ func smallest(a: float!, b: float!): float! {
     return ?(a < b) : a : b
 }
 
-func two_digits(n: uint!): string! {
+func twoDigits(n: uint!): string! {
     return $"{?(n < 10) : "0" : ""}{n}"
 }
 
-func birthday_text(month: uint!, day: uint!): string! {
-    return $"{two_digits(month)}-{two_digits(day)}"
+func birthdayText(month: uint!, day: uint!): string! {
+    return $"{twoDigits(month)}-{twoDigits(day)}"
 }
 
 func accent(): builtin<color>! {
@@ -81,13 +81,13 @@ func accent(): builtin<color>! {
 }
 
 // Shows `message` at the bottom of the screen for three seconds.
-func show_status(message: string!) {
+func showStatus(message: string!) {
     status = message
     status_until = APICA::GetActualMilliTimestamp() + 3000
 }
 
 // Draws `text` centred in the `width` pixels from `x`, shrunk to fit them.
-func text_in(text: string!, x: float!, y: float!, width: float!, size: float!) {
+func textIn(text: string!, x: float!, y: float!, width: float!, size: float!) {
     if (text.length() == 0) return
     const glyph = smallest(size, width / (text.length() as float))
     const text_width = glyph * (text.length() as float)
@@ -96,18 +96,18 @@ func text_in(text: string!, x: float!, y: float!, width: float!, size: float!) {
 
 // ---------------------------------------------------------------- Applications
 
-func app_title(index: uint!): string! {
+func appTitle(index: uint!): string! {
     const title = apps[index].title
     return ?(title == null || title == "") : UNKNOWN : title
 }
 
-func app_version(index: uint!): string! {
+func appVersion(index: uint!): string! {
     const version = apps[index].version
     return ?(version == null || version == "") : UNKNOWN : $"v{version}"
 }
 
 // Lists the installed applications and loads their icons.
-func refresh_apps() {
+func refreshApps() {
     for (var i: uint! = 0; i < icons.length(); i++) {
         if (icons[i] != default_icon) APICA::UnloadSpritesheet2D(icons[i])
     }
@@ -121,21 +121,21 @@ func refresh_apps() {
     if (selected_card > apps.length()) selected_card = apps.length()
 }
 
-func install_app() {
+func installApp() {
     try {
         const name = APICA::LoadNewApicaDistribuable()
         if (name == null) {
-            show_status("Installation annulee")
+            showStatus("Installation annulee")
         } else {
             APICA::LognSuccess("Application installee : ", name)
-            refresh_apps()
+            refreshApps()
             for (var i: uint! = 0; i < apps.length(); i++) {
                 if (apps[i].name == name) selected_card = i
             }
-            show_status($"{name} installe")
+            showStatus($"{name} installe")
         }
     } catch (e: DistribuableInstallError) {
-        show_status("Fichier refuse")
+        showStatus("Fichier refuse")
         APICA::LognWarning("Installation refusee : ", e.details())
     }
 }
@@ -145,7 +145,7 @@ func launch(index: uint!) {
     APICA::LoadApp(apps[index].name)
 }
 
-func update_apps_page() {
+func updateAppsPage() {
     const cards = apps.length() + 1
     if (APICA::IsKeyJustPressed(APICA::Key.Right)) selected_card = (selected_card + 1) % cards
     if (APICA::IsKeyJustPressed(APICA::Key.Left)) selected_card = (selected_card + cards - 1) % cards
@@ -155,7 +155,7 @@ func update_apps_page() {
         if (selected_card < apps.length()) {
             launch(selected_card)
         } else {
-            install_app()
+            installApp()
         }
     }
 
@@ -165,12 +165,12 @@ func update_apps_page() {
     if (row >= first_grid_row + VISIBLE_GRID_ROWS) first_grid_row = row + 1 - VISIBLE_GRID_ROWS
 }
 
-func card_x(column: uint!): float! {
+func cardX(column: uint!): float! {
     const grid_width = (COLUMNS as float) * CARD_WIDTH + ((COLUMNS - 1) as float) * CARD_GAP
     return (WIDTH - grid_width) / 2.0 + (column as float) * (CARD_WIDTH + CARD_GAP)
 }
 
-func draw_card_frame(x: float!, y: float!, selected: bool!) {
+func drawCardFrame(x: float!, y: float!, selected: bool!) {
     APICA::DrawRectangleAt(x, y, CARD_WIDTH, CARD_HEIGHT, ?(selected) : CARD_SELECTED : CARD)
     if (selected) {
         APICA::DrawRectangleOutlineAt(x - 2.0, y - 2.0, CARD_WIDTH + 4.0, CARD_HEIGHT + 4.0, 2.0, accent())
@@ -179,44 +179,44 @@ func draw_card_frame(x: float!, y: float!, selected: bool!) {
     }
 }
 
-func draw_app_card(index: uint!, x: float!, y: float!) {
-    draw_card_frame(x, y, index == selected_card)
+func drawAppCard(index: uint!, x: float!, y: float!) {
+    drawCardFrame(x, y, index == selected_card)
     APICA::DrawSprite2DScaledAt(icons[index], 0, x + (CARD_WIDTH - ICON_SIZE) / 2.0, y + 8.0, ICON_SIZE, ICON_SIZE)
-    text_in(app_title(index), x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
-    text_in(app_version(index), x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
+    textIn(appTitle(index), x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
+    textIn(appVersion(index), x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
 }
 
-func draw_install_card(x: float!, y: float!) {
-    draw_card_frame(x, y, selected_card == apps.length())
+func drawInstallCard(x: float!, y: float!) {
+    drawCardFrame(x, y, selected_card == apps.length())
     const cx = x + CARD_WIDTH / 2.0
     const cy = y + 32.0
     APICA::DrawCircleOutlineAt(cx, cy, 20.0, 2.0, LINE)
     APICA::DrawRectangleAt(cx - 10.0, cy - 2.0, 20.0, 4.0, accent())
     APICA::DrawRectangleAt(cx - 2.0, cy - 10.0, 4.0, 20.0, accent())
-    text_in("Ajouter", x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
-    text_in(".apd", x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
+    textIn("Ajouter", x + 4.0, y + 62.0, CARD_WIDTH - 8.0, 8.0)
+    textIn(".apd", x + 4.0, y + 75.0, CARD_WIDTH - 8.0, 6.0)
 }
 
-func draw_apps_page() {
+func drawAppsPage() {
     const cards = apps.length() + 1
     for (var row: uint! = 0; row < VISIBLE_GRID_ROWS; row++) {
         for (var column: uint! = 0; column < COLUMNS; column++) {
             const index = (first_grid_row + row) * COLUMNS + column
             if (index >= cards) break
-            const x = card_x(column)
+            const x = cardX(column)
             const y = GRID_TOP + (row as float) * (CARD_HEIGHT + CARD_GAP)
             if (index < apps.length()) {
-                draw_app_card(index, x, y)
+                drawAppCard(index, x, y)
             } else {
-                draw_install_card(x, y)
+                drawInstallCard(x, y)
             }
         }
     }
 
     // Scroll marks when cards are hidden above or below.
     const rows = (cards + COLUMNS - 1) / COLUMNS
-    if (first_grid_row > 0) text_in("^", 0.0, GRID_TOP - 10.0, WIDTH, 8.0)
-    if (first_grid_row + VISIBLE_GRID_ROWS < rows) text_in("v", 0.0, 238.0, WIDTH, 8.0)
+    if (first_grid_row > 0) textIn("^", 0.0, GRID_TOP - 10.0, WIDTH, 8.0)
+    if (first_grid_row + VISIBLE_GRID_ROWS < rows) textIn("v", 0.0, 238.0, WIDTH, 8.0)
 
     // Details of the selected application.
     if (selected_card < apps.length()) {
@@ -231,12 +231,12 @@ func draw_apps_page() {
 // ---------------------------------------------------------------- Settings
 
 // The saved birthday as month and day, found among every day of the year.
-func load_birthday() {
+func loadBirthday() {
     const saved = APICA::GetSystemBirthday()
     if (saved == null) return
     for (var m: uint! = 1; m <= 12; m++) {
         for (var d: uint! = 1; d <= DAYS_IN_MONTH[m - 1]; d++) {
-            if (birthday_text(m, d) == saved) {
+            if (birthdayText(m, d) == saved) {
                 birthday_month = m
                 birthday_day = d
                 return
@@ -246,7 +246,7 @@ func load_birthday() {
 }
 
 // Moves the birthday one day forward (`forward`) or backward, then saves it.
-func shift_birthday(forward: bool!) {
+func shiftBirthday(forward: bool!) {
     if (forward) {
         if (birthday_day < DAYS_IN_MONTH[birthday_month - 1]) {
             birthday_day++
@@ -262,11 +262,11 @@ func shift_birthday(forward: bool!) {
             birthday_day = DAYS_IN_MONTH[birthday_month - 1]
         }
     }
-    APICA::SetSystemBirthday(birthday_text(birthday_month, birthday_day))
+    APICA::SetSystemBirthday(birthdayText(birthday_month, birthday_day))
 }
 
 // Picks the next (`forward`) or previous accent colour.
-func shift_color(forward: bool!) {
+func shiftColor(forward: bool!) {
     const count = ACCENTS.length()
     var index: uint! = 0
     for (var i: uint! = 0; i < count; i++) {
@@ -276,50 +276,50 @@ func shift_color(forward: bool!) {
     APICA::SetSystemFavoriteColor(ACCENTS[index])
 }
 
-func setting_label(index: uint!): string! {
+func settingLabel(index: uint!): string! {
     if (index == SETTING_LANGUAGE) return $"Langue : {APICA::GetSystemLanguage()}"
     if (index == SETTING_HOUR_FORMAT)
         return $"Format horaire : {?(APICA::GetSystemHourFormat() == APICA::HourFormat.H12) : "12h" : "24h"}"
-    if (index == SETTING_BIRTHDAY) return $"Anniversaire : {birthday_text(birthday_month, birthday_day)}"
+    if (index == SETTING_BIRTHDAY) return $"Anniversaire : {birthdayText(birthday_month, birthday_day)}"
     if (index == SETTING_COLOR) return "Couleur favorite"
     return "Eteindre Apica"
 }
 
 // Changes the setting `index`: `forward` for Enter and Right, false for Left.
-func change_setting(index: uint!, forward: bool!) {
+func changeSetting(index: uint!, forward: bool!) {
     if (index == SETTING_LANGUAGE) {
         APICA::SetSystemLanguage(?(APICA::GetSystemLanguage() == "fr") : "en" : "fr")
     } else if (index == SETTING_HOUR_FORMAT) {
         const h12 = APICA::GetSystemHourFormat() == APICA::HourFormat.H12
         APICA::SetSystemHourFormat(?(h12) : APICA::HourFormat.H24 : APICA::HourFormat.H12)
     } else if (index == SETTING_BIRTHDAY) {
-        shift_birthday(forward)
+        shiftBirthday(forward)
     } else if (index == SETTING_COLOR) {
-        shift_color(forward)
+        shiftColor(forward)
     }
 }
 
-func update_settings_page() {
+func updateSettingsPage() {
     if (APICA::IsKeyJustPressed(APICA::Key.Down)) selected_setting = (selected_setting + 1) % SETTING_COUNT
     if (APICA::IsKeyJustPressed(APICA::Key.Up)) selected_setting = (selected_setting + SETTING_COUNT - 1) % SETTING_COUNT
-    if (APICA::IsKeyJustPressed(APICA::Key.Right)) change_setting(selected_setting, true)
-    if (APICA::IsKeyJustPressed(APICA::Key.Left)) change_setting(selected_setting, false)
+    if (APICA::IsKeyJustPressed(APICA::Key.Right)) changeSetting(selected_setting, true)
+    if (APICA::IsKeyJustPressed(APICA::Key.Left)) changeSetting(selected_setting, false)
     if (APICA::IsKeyJustPressed(APICA::Key.Enter) || APICA::IsKeyJustPressed(APICA::Key.Space)) {
         if (selected_setting == SETTING_QUIT) {
             APICA::QuitApp()
         } else {
-            change_setting(selected_setting, true)
+            changeSetting(selected_setting, true)
         }
     }
 }
 
-func draw_settings_page() {
+func drawSettingsPage() {
     for (var i: uint! = 0; i < SETTING_COUNT; i++) {
         const y = GRID_TOP + (i as float) * 30.0
         const selected = i == selected_setting
         APICA::DrawRectangleAt(64.0, y, WIDTH - 128.0, 24.0, ?(selected) : CARD_SELECTED : CARD)
         if (selected) APICA::DrawRectangleAt(64.0, y, 3.0, 24.0, accent())
-        APICA::DisplayTextAt(FONT, setting_label(i), 78.0, y + 8.0, 8.0)
+        APICA::DisplayTextAt(FONT, settingLabel(i), 78.0, y + 8.0, 8.0)
         if (i == SETTING_COLOR) APICA::DrawCircleAt(WIDTH - 88.0, y + 12.0, 7.0, accent())
         if (selected && i != SETTING_QUIT) APICA::DisplayTextAt(FONT, "<  >", WIDTH - 130.0, y + 8.0, 8.0)
     }
@@ -328,7 +328,7 @@ func draw_settings_page() {
 
 // ---------------------------------------------------------------- Frame
 
-func draw_header() {
+func drawHeader() {
     APICA::DisplayTextAt(FONT, "APICA", 16.0, 14.0, 16.0)
     const tabs: list<string!>! = ["Applications", "Parametres"]
     var x = 120.0
@@ -342,10 +342,10 @@ func draw_header() {
     APICA::DrawLineAt(16.0, 40.5, WIDTH - 16.0, 40.5, 1.0, LINE)
 
     const today = APICA::GetActualFormattedDateTime("%m-%d")
-    if (APICA::GetSystemBirthday() == today) text_in("Joyeux anniversaire !", 0.0, 43.0, WIDTH, 6.0)
+    if (APICA::GetSystemBirthday() == today) textIn("Joyeux anniversaire !", 0.0, 43.0, WIDTH, 6.0)
 }
 
-func draw_footer() {
+func drawFooter() {
     if (APICA::GetActualMilliTimestamp() < status_until) {
         APICA::DisplayTextAt(FONT, status, 16.0, 258.0, 6.0)
     } else {
@@ -357,8 +357,8 @@ entry init {
     APICA::SetWindowTitle("Apica")
     APICA::SetWindowClearColor(APICA::RGBColor(0x14, 0x14, 0x1A))
     default_icon = APICA::LoadSpritesheet2D("assets/default_icon.png", 1, 1)
-    load_birthday()
-    refresh_apps()
+    loadBirthday()
+    refreshApps()
     APICA::LognSuccess("Menu demarre le ", APICA::GetActualFormattedDateTime("%d/%m/%Y a %L UTC"))
 }
 
@@ -369,23 +369,23 @@ entry update {
     }
     if (APICA::IsKeyJustPressed(APICA::Key.Tab)) page = ?(page == PAGE_APPS) : PAGE_SETTINGS : PAGE_APPS
     if (APICA::IsKeyJustPressed(APICA::Key.F5)) {
-        refresh_apps()
-        show_status("Liste des applications mise a jour")
+        refreshApps()
+        showStatus("Liste des applications mise a jour")
     }
 
     if (page == PAGE_APPS) {
-        update_apps_page()
+        updateAppsPage()
     } else {
-        update_settings_page()
+        updateSettingsPage()
     }
 
-    draw_header()
+    drawHeader()
     if (page == PAGE_APPS) {
-        draw_apps_page()
+        drawAppsPage()
     } else {
-        draw_settings_page()
+        drawSettingsPage()
     }
-    draw_footer()
+    drawFooter()
 }
 
 entry quit {
